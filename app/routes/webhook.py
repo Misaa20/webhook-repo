@@ -1,21 +1,9 @@
-import os
 import uuid
 from datetime import datetime
-from flask import Flask, request, jsonify, render_template
-from pymongo import MongoClient
-from dotenv import load_dotenv
+from flask import Blueprint, request, jsonify
+from app.extensions import mongo
 
-load_dotenv()
-
-app = Flask(__name__)
-
-# MongoDB connection
-MONGO_URI = os.getenv("MONGO_URI") or "mongodb+srv://eratrivedi2002_db_user:Era2003@webhook.ow5xktj.mongodb.net/?appName=webhook"
-DB_NAME = os.getenv("DB_NAME") or "github_webhooks"
-
-client = MongoClient(MONGO_URI)
-db = client[DB_NAME]
-events_collection = db["events"]
+webhook_bp = Blueprint('webhook', __name__)
 
 
 def format_timestamp(dt):
@@ -75,14 +63,8 @@ def parse_github_event(headers, payload):
     return event_data
 
 
-@app.route("/")
-def index():
-    """Render the main UI page."""
-    return render_template("index.html")
-
-
-@app.route("/webhook", methods=["POST"])
-def webhook():
+@webhook_bp.route("/webhook/receiver", methods=["POST"])
+def webhook_receiver():
     """Handle incoming GitHub webhook events."""
     try:
         payload = request.get_json()
@@ -93,24 +75,10 @@ def webhook():
         event_data = parse_github_event(request.headers, payload)
         
         if event_data:
-            events_collection.insert_one(event_data)
+            mongo.events.insert_one(event_data)
             return jsonify({"status": "success", "request_id": event_data["request_id"]}), 200
         else:
             return jsonify({"status": "ignored", "message": "Event type not tracked"}), 200
             
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/events", methods=["GET"])
-def get_events():
-    """Return all events from MongoDB for UI polling."""
-    try:
-        events = list(events_collection.find({}, {"_id": 0}).sort("_id", -1))
-        return jsonify(events), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-if __name__ == "__main__":
-    app.run(debug=True, host="0.0.0.0", port=5000)
